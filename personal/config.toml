@@ -1,0 +1,6 @@
+# Karukan の個人用設定。install.sh が設定ディレクトリに config.toml としてコピーする。
+# ここに書いた項目だけが既定値（karukan-im/core/config/default.toml）を上書きする。
+
+[conversion]
+# Space で候補を選んだ後、次の文字入力でその候補を確定する
+commit_on_typing_after_space = true

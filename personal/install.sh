@@ -1,5 +1,5 @@
 #!/bin/sh
-# macOS に Karukan をビルドしてインストールし、personal/romaji.tsv を設定ディレクトリに配置する。
+# macOS に Karukan をビルドしてインストールし、personal/ の romaji.tsv と config.toml を設定ディレクトリに配置する。
 # 使い方: リポジトリのどこからでも ./personal/install.sh
 set -eu
 
@@ -7,17 +7,25 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG_DIR="$HOME/Library/Application Support/com.karukan.karukan-im"
 
+# personal/ のファイル 1 つを設定ディレクトリに同じ名前でコピーする。
+# 引数: ファイル名。内容の違うファイルが既にあれば <ファイル名>.bak に退避してからコピーする。
+place() {
+    name="$1"
+    if [ -f "$CONFIG_DIR/$name" ] && ! cmp -s "$ROOT/personal/$name" "$CONFIG_DIR/$name"; then
+        cp "$CONFIG_DIR/$name" "$CONFIG_DIR/$name.bak"
+        echo "既存の $name を $CONFIG_DIR/$name.bak に退避しました"
+    fi
+    cp "$ROOT/personal/$name" "$CONFIG_DIR/$name"
+    echo "$name を $CONFIG_DIR/$name に配置しました"
+}
+
 # IME 本体をビルドして ~/Library/Input Methods にインストールする
 make -C "$ROOT/karukan-im/macos" install
 
-# ローマ字テーブルを配置する。内容の違うテーブルが既にあれば romaji.tsv.bak に退避する
+# ローマ字テーブルと設定を配置する
 mkdir -p "$CONFIG_DIR"
-if [ -f "$CONFIG_DIR/romaji.tsv" ] && ! cmp -s "$ROOT/personal/romaji.tsv" "$CONFIG_DIR/romaji.tsv"; then
-    cp "$CONFIG_DIR/romaji.tsv" "$CONFIG_DIR/romaji.tsv.bak"
-    echo "既存のテーブルを $CONFIG_DIR/romaji.tsv.bak に退避しました"
-fi
-cp "$ROOT/personal/romaji.tsv" "$CONFIG_DIR/romaji.tsv"
-echo "ローマ字テーブルを $CONFIG_DIR/romaji.tsv に配置しました"
+place romaji.tsv
+place config.toml
 
-# テーブルは起動時にだけ読まれるので、IME を再起動する
+# テーブルと設定は起動時にだけ読まれるので、IME を再起動する
 killall KarukanIME 2>/dev/null || true
