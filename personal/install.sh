@@ -19,6 +19,10 @@ place() {
     echo "$name を $CONFIG_DIR/$name に配置しました"
 }
 
+# 変換モデルは公開されているので、Mac に保存された Hugging Face のログイン情報を使わずにダウンロードする。
+# 期限切れのログイン情報が残っていると、公開モデルでも認証エラーになるため
+export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+
 # IME 本体をビルドして ~/Library/Input Methods にインストールする
 make -C "$ROOT/karukan-im/macos" install
 
