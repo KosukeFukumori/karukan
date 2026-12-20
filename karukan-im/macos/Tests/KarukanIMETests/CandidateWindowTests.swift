@@ -109,6 +109,26 @@ final class CandidateWindowControllerTests: XCTestCase {
         window.hide()
     }
 
+    func testEmptyListWithAuxKeepsTheFullHeight() throws {
+        try skipWithoutScreen()
+        let window = CandidateWindowController()
+        let caret = NSRect(x: 200, y: 500, width: 4, height: 18)
+        window.show(
+            candidates: [CandidateItem(text: "変換", description: nil)],
+            cursor: 0,
+            page: 0,
+            totalPages: 1,
+            cursorRect: caret
+        )
+        let filled = window.testingFrame
+        // A source view narrowed to an empty source: no rows, only the aux.
+        window.setAux("候補なし", deferRender: true)
+        window.show(candidates: [], cursor: 0, page: 0, totalPages: 1, cursorRect: nil)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(window.testingFrame.height, filled.height, accuracy: 0.5)
+        window.hide()
+    }
+
     func testLongCandidateNearTheRightEdgeStaysOnScreen() throws {
         try skipWithoutScreen()
         let screen = try XCTUnwrap(NSScreen.main)
