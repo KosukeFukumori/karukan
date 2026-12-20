@@ -100,6 +100,8 @@ pub enum InputState {
         /// because a segment resized over everything is still one — only
         /// leaving segments (Ctrl+S past the last way, Esc) clears it.
         segmented: bool,
+        /// Space selected a candidate in this conversion session.
+        commit_on_typing: bool,
     },
 }
 

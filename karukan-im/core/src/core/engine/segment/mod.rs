@@ -421,6 +421,15 @@ impl InputMethodEngine {
     fn install(&mut self, mut segments: Vec<Segment>, focus: usize, segmented: bool) {
         let right = segments.split_off(focus + 1);
         let focused = segments.pop().expect("focus is in range");
+        // Whether Space has picked a candidate belongs to the conversion,
+        // not to its segments, so it survives the replacement.
+        let commit_on_typing = matches!(
+            self.state,
+            InputState::Conversion {
+                commit_on_typing: true,
+                ..
+            }
+        );
         self.state = InputState::Conversion {
             preedit: Preedit::new(),
             candidates: focused.candidates.clone(),
@@ -429,6 +438,7 @@ impl InputMethodEngine {
             left: segments,
             right,
             segmented,
+            commit_on_typing,
         };
         if focused.built {
             return;

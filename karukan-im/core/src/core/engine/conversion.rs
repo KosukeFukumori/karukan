@@ -203,6 +203,7 @@ impl InputMethodEngine {
             left: Vec::new(),
             right: Vec::new(),
             segmented: false,
+            commit_on_typing: false,
         };
 
         // After the state assignment: the aux header reads the active filter.
@@ -763,23 +764,30 @@ impl InputMethodEngine {
                         return self.jump_to_source(source);
                     }
 
-                    // Ctrl+1..9: select and commit that candidate. Bare
-                    // digits refine below like any printable character, so
-                    // typing numbers never conflicts with selection.
                     if let Some(digit) = key.keysym.digit_value() {
                         return self.select_shown_candidate(digit);
                     }
                 }
 
-                // A printable character refines instead of committing:
-                // the reading grows and the suggestion rewrites in place,
-                // keeping any active source filter.
                 if key.to_char().is_some() && !key.modifiers.control_key {
                     // Once the conversion is split there is no single
                     // reading left to refine, and dropping back would throw
                     // away every choice made per segment: the key commits
                     // what is on screen and starts the next input.
-                    if self.state.is_segmented() {
+                    //
+                    // The same happens once Space has picked a candidate
+                    // (`commit_on_typing`). A filtered view still uses typing
+                    // to narrow the search, and a settings command requires
+                    // an explicit confirmation.
+                    let commit_after_space = matches!(
+                        self.state,
+                        InputState::Conversion {
+                            commit_on_typing: true,
+                            filter: None,
+                            ..
+                        }
+                    ) && self.selected_command().is_none();
+                    if self.state.is_segmented() || commit_after_space {
                         let mut result = self.commit_conversion();
                         result.actions.extend(self.process_key_empty(key).actions);
                         return result;
