@@ -1,8 +1,8 @@
 # 個人用の設定
 
-このブランチは、本家の `main` に次のものを足したものです。
+このブランチは本家の `main` に次のものを加えたブランチです。
 
-- ローマ字テーブル使用時にも、語末の `n` を「ん」として確定する修正（[#175](https://github.com/togatoga/karukan/pull/175)）
+- ローマ字テーブル使用時にも語末の `n` を「ん」として確定する修正（[#175](https://github.com/togatoga/karukan/pull/175)）
 - Google 日本語入力から取り込んだローマ字テーブル（`romaji.tsv`）と個人用の設定（`config.toml`）
 - 本家でマージ待ちの PR
 
@@ -15,10 +15,35 @@
 | [#137](https://github.com/togatoga/karukan/pull/137) | macOS の候補ウィンドウを 9 行分の高さに固定する |
 | [#50](https://github.com/togatoga/karukan/pull/50) | macOS の候補ウィンドウの番号・候補・説明を列で揃える |
 
-本家にマージされた PR は、`upstream/main` を取り込むと重複分が解消されます。
+本家にマージされた PR は `upstream/main` を取り込めば本家の内容に揃います。
 本家で内容が変わった PR は、取り込むときにコンフリクトすることがあります。
 
-## 新しい Mac に入れる
+## install.sh が行うこと
+
+新規の導入もアップデートも `./personal/install.sh` を実行します。
+このスクリプトは次の順に動きます。
+
+1. 本家の `make install` を実行し、Karukan をビルドして `~/Library/Input Methods/Karukan.app` にインストールする。既にある `Karukan.app` は新しいものに置き換わる。
+2. `romaji.tsv` と `config.toml` を設定ディレクトリ（`~/Library/Application Support/com.karukan.karukan-im/`）にコピーする。
+3. Karukan を再起動する（`killall KarukanIME`）。
+
+`make install` は、システム辞書（`dict.bin`）がなければダウンロードします。
+変換モデルは設定に定義されているものをすべて Hugging Face からダウンロードします。
+使っていない旧モデル（GPT-2 ベースの jinen-v1）も対象で、全体で 400MB 弱になります。
+モデルの置き場所は `~/.cache/huggingface/` で、スクリプトが古いモデルを削除することはありません。
+
+設定ディレクトリにあるファイルの扱いは次のとおりです。
+
+| ファイル | 扱い |
+| --- | --- |
+| `romaji.tsv`、`config.toml` | `personal/` のもので上書きする。内容の違うファイルが既にあれば、同じ名前に `.bak` を付けて退避する |
+| `learning.tsv`（学習履歴）、`user_dicts/`（ユーザー辞書） | 変更しない |
+| `dict.bin`（システム辞書） | 既にあれば、そのまま使う |
+
+`.bak` は 1 世代だけです。
+2 回実行すると、最初に退避した内容は上書きされます。
+
+## 新しい Mac にインストールする
 
 Xcode コマンドラインツールと Rust が必要です。
 
@@ -28,7 +53,74 @@ cd karukan
 ./personal/install.sh
 ```
 
-初回は macOS からログアウトして再ログインし、「システム設定」>「キーボード」>「入力ソース」で Karukan を追加します。
+初回のビルドは数分以上かかります。
+終わったら、次の操作で Karukan を使えるようにします。
+
+1. macOS からログアウトして、再ログインする。
+2. 「システム設定」>「キーボード」>「入力ソース」の「編集」を開き、「+」から日本語の「Karukan」を追加する。
+3. メニューバーの入力メニューで Karukan に切り替える。
+
+一覧に Karukan が出ないときは、Mac を再起動します。
+
+## 旧バージョンが入っている Mac を更新する
+
+実行する前に、次の 2 点を確認します。
+
+旧バージョンのインストール先を確認します。
+
+```bash
+ls -d ~/Library/Input\ Methods/Karukan.app /Library/Input\ Methods/Karukan.app
+```
+
+`~/Library/Input Methods` にだけあれば、そのまま進めます。
+`/Library/Input Methods` にもある場合は、Karukan が 2 つインストールされた状態になるので、そちらを先に削除します。
+
+設定ディレクトリの中身を確認します。
+
+```bash
+ls -la ~/Library/Application\ Support/com.karukan.karukan-im/
+```
+
+その Mac だけで使っている `config.toml` の項目があれば、`personal/config.toml` に書き足してから実行します。
+書き足さずに実行した場合、元の内容は `config.toml.bak` に残ります。
+
+確認が済んだら、新しい Mac と同じコマンドでインストールします。
+
+```bash
+git clone -b fukumori/develop/personal https://github.com/KosukeFukumori/karukan.git
+cd karukan
+./personal/install.sh
+```
+
+入力ソースに Karukan を登録済みなら、ログアウトは要りません。
+更新されたかどうかは Karukan で「ばーじょん」と打って変換すると確かめられます。
+候補に `0.1.0+g` で始まるバージョンが出るので、`+g` の後ろが次のコマンドの出力と同じなら、このブランチからビルドしたものです。
+
+```bash
+git rev-parse --short HEAD
+```
+
+古いままのときは `killall KarukanIME` を実行し、それでも変わらなければログアウトして再ログインします。
+
+## 最初に試す入力
+
+| 打鍵 | 結果 |
+| --- | --- |
+| `hon` + Enter | 「本」。語末の `n` が「ん」になる |
+| `ronbun.` | 「論文．」 |
+| `z.` / `z,` | 「。」 / 「、」 |
+| `z;` `z/` `z@` `z:` | 「←」「↓」「↑」「→」 |
+| Space で候補を選び、そのまま次の文字を打つ | 選んだ候補が確定し、次の入力が始まる |
+| Space で変換中に Ctrl+S | 文節に分かれ、`←` `→` で文節を移動できる |
+
+起動した直後は変換モデルの読み込みに数秒かかります。
+その間はかなのまま表示され、読み込みが終わると漢字に変換されます。
+
+Google 日本語入力と違う点は次のとおりです。
+
+- 英数モードがありません。英字を続けて打つときは、macOS の「ABC」などの入力ソースに切り替えます。Shift を押しながら打ち始めると、その入力だけ英字になります。
+- 数字は全角で入力されます。ローマ字テーブルに書いた文字がそのまま出るためです。
+- F9 と F10 で英数に変換しても、ローマ字テーブルで変換した部分は変わりません。
 
 ## ファイル
 
@@ -39,7 +131,7 @@ cd karukan
 | `convert_google_romaji.py` | Google 日本語入力の設定から `romaji.tsv` を生成するスクリプト |
 | `install.sh` | Karukan をビルドしてインストールし、`romaji.tsv` と `config.toml` を配置する |
 
-## テーブルを変える
+## テーブルと設定を変える
 
 `romaji.tsv` を直接編集するか、Google 日本語入力のローマ字テーブルを変えてから生成し直します。
 
@@ -47,7 +139,12 @@ cd karukan
 uv run personal/convert_google_romaji.py --output personal/romaji.tsv
 ```
 
-変更を反映するには、`./personal/install.sh` を実行するか、`romaji.tsv` を設定ディレクトリにコピーして `killall KarukanIME` を実行します。
+設定は `personal/config.toml` を編集します。
+項目の一覧は `docs/configuration.md` と `karukan-im/core/config/default.toml` にあります。
+
+どちらも起動時にだけ読まれます。
+変更を反映するには `./personal/install.sh` を実行します。
+ビルドを省きたいときは、ファイルを設定ディレクトリにコピーして `killall KarukanIME` を実行します。
 
 ## 本家の更新を取り込む
 
