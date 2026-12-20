@@ -130,6 +130,7 @@ Google 日本語入力と違う点は次のとおりです。
 | `config.toml` | Karukan の設定。書いた項目だけが既定値を上書きする。`install.sh` が設定ディレクトリにコピーする |
 | `convert_google_romaji.py` | Google 日本語入力の設定から `romaji.tsv` を生成するスクリプト |
 | `install.sh` | Karukan をビルドしてインストールし、`romaji.tsv` と `config.toml` を配置する |
+| `import_google_dictionary.py` | Google 日本語入力のユーザー辞書を Karukan のユーザー辞書に取り込み、Karukan を再起動するスクリプト |
 
 ## テーブルと設定を変える
 
@@ -145,6 +146,36 @@ uv run personal/convert_google_romaji.py --output personal/romaji.tsv
 どちらも起動時にだけ読まれます。
 変更を反映するには `./personal/install.sh` を実行します。
 ビルドを省きたいときは、ファイルを設定ディレクトリにコピーして `killall KarukanIME` を実行します。
+
+## Google 日本語入力のユーザー辞書を取り込む
+
+Google 日本語入力に登録した単語を、Karukan のユーザー辞書に取り込みます。
+
+```bash
+uv run personal/import_google_dictionary.py
+```
+
+このスクリプトは次の順に処理します。
+
+1. Google 日本語入力のユーザー辞書ファイル（`~/Library/Application Support/Google/JapaneseInput/user_dictionary.db`）を読む。
+2. `~/Library/Application Support/com.karukan.karukan-im/user_dicts/google_japanese_input.txt` に書き出す。
+3. 辞書を読み直させるために `killall KarukanIME` を実行する。
+
+書き出し先のファイルは、実行するたびに上書きされます。
+Google 日本語入力で単語を追加・削除したあとに実行し直すと、同じ内容になります。
+`user_dicts/` にあるほかのファイルは変更しません。
+
+辞書の中身は Mac の中にだけ書き出され、このリポジトリには入りません。
+Mac ごとに辞書が違う場合は、それぞれの Mac で実行します。
+
+`--dry-run` を付けると、辞書ごとの語数だけを表示し、書き込みも再起動もしません。
+
+```bash
+uv run personal/import_google_dictionary.py --dry-run
+```
+
+読みにかな以外の文字（英字や記号）を含む語も書き出しますが、Karukan で変換できるとは限りません。
+Karukan は、ひらがなの読みで辞書を引くためです。
 
 ## 本家の更新を取り込む
 
