@@ -90,7 +90,12 @@ impl InputMethodEngine {
         }
         self.metrics.model_name = self.model_name_for(&strategy);
 
+        // The prompt is NFKC, which spells `…` as `...`; the answer gets
+        // back the one that was typed. The cache keeps the raw answer.
         candidates
+            .iter()
+            .map(|text| karukan_engine::restore_ellipses(reading, text))
+            .collect()
     }
 
     /// One model computation, served from the cache when possible. Returns

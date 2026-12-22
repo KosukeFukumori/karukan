@@ -18,6 +18,51 @@ pub fn normalize_nfkc(text: &str) -> String {
     text.nfkc().collect()
 }
 
+/// `text`, the model's conversion of `reading`, with the ellipses the
+/// reading has (`…`, `‥`) put back.
+///
+/// NFKC spells them as periods (`…` → `...`), so a model prompted with
+/// NFKC text can only answer with periods. The runs of periods and
+/// ellipses in the two strings are paired in order, and where the
+/// reading's run holds an ellipsis it takes the place of the text's run.
+/// Periods typed as periods stay periods. When the two do not have the
+/// same number of runs nothing says which is which, and `text` is returned
+/// unchanged.
+pub fn restore_ellipses(reading: &str, text: &str) -> String {
+    let is_ellipsis = |c: char| matches!(c, '…' | '‥');
+    if !reading.contains(is_ellipsis) {
+        return text.to_string();
+    }
+    let is_dot = |c: char| is_ellipsis(c) || matches!(c, '.' | '．');
+    let runs = |s: &str| -> Vec<String> {
+        s.split(|c| !is_dot(c))
+            .filter(|run| !run.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let typed = runs(reading);
+    if typed.len() != runs(text).len() {
+        return text.to_string();
+    }
+
+    let mut typed = typed.into_iter();
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find(is_dot) {
+        let (before, from_run) = rest.split_at(start);
+        let end = from_run.find(|c| !is_dot(c)).unwrap_or(from_run.len());
+        let (run, after) = from_run.split_at(end);
+        out.push_str(before);
+        match typed.next().filter(|run| run.contains(is_ellipsis)) {
+            Some(own) => out.push_str(&own),
+            None => out.push_str(run),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// True if the text contains any hiragana or katakana **letter**.
 ///
 /// Used to distinguish "real" reading inputs (kana the model can convert)
@@ -382,6 +427,23 @@ mod tests {
         assert_eq!(fullwidth_to_ascii_char('a'), 'a');
         assert_eq!(fullwidth_to_ascii_char('あ'), 'あ');
         assert_eq!(fullwidth_to_ascii_char('！'), '！'); // not part of ASCII alphanumerics
+    }
+
+    #[test]
+    fn test_restore_ellipses() {
+        assert_eq!(
+            restore_ellipses("そうですか…", "そうですか..."),
+            "そうですか…"
+        );
+        assert_eq!(restore_ellipses("あ……い‥", "亜......胃.."), "亜……胃‥");
+        // An answer already spelled with the ellipsis stays as it is.
+        assert_eq!(restore_ellipses("あ…", "亜…"), "亜…");
+        // Periods typed as periods stay periods, beside an ellipsis too.
+        assert_eq!(restore_ellipses("あ．．．", "亜..."), "亜...");
+        assert_eq!(restore_ellipses("あ．い…", "亜.胃..."), "亜.胃…");
+        // The runs do not pair up: left alone.
+        assert_eq!(restore_ellipses("あ…い…", "亜胃..."), "亜胃...");
+        assert_eq!(restore_ellipses("あ…", "亜"), "亜");
     }
 
     #[test]

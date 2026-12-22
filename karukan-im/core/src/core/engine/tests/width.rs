@@ -128,6 +128,37 @@ fn model_output_is_settled_too() {
 }
 
 #[test]
+fn a_typed_ellipsis_survives_the_model() {
+    // NFKC spells `…` as `...` in the prompt, so the model answers with
+    // periods; they must not come out as ．．．.
+    let mut engine = InputMethodEngine::with_config(EngineConfig {
+        live_conversion: true,
+        ..EngineConfig::default()
+    });
+    engine.converters.kanji = None;
+    seed_model_cache(&mut engine, "ソウデスカ…", "", &["そうですか..."]);
+    seed_model_cache(&mut engine, "キョウハ…", "", &["今日は..."]);
+
+    type_keys(&mut engine, "soudesukaz.");
+    assert_eq!(engine.preedit().unwrap().text(), "そうですか…");
+    let result = engine.process_key(&press_key(Keysym::RETURN));
+    assert_eq!(committed(&result).as_deref(), Some("そうですか…"));
+
+    // Space's list too.
+    type_keys(&mut engine, "kyouhaz.");
+    assert_eq!(engine.preedit().unwrap().text(), "今日は…");
+    engine.process_key(&press_key(Keysym::SPACE));
+    assert_eq!(engine.preedit().unwrap().text(), "今日は…");
+    let candidates = engine.candidates().unwrap();
+    assert!(
+        candidates
+            .candidates()
+            .iter()
+            .all(|c| !c.text.contains('．'))
+    );
+}
+
+#[test]
 fn the_shipped_default_makes_kana_input_full_width() {
     // config/default.toml, end to end: typing in kana mode comes out
     // full-width, and the same keys in alphabet mode come out as typed.
