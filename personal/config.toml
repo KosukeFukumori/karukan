@@ -7,3 +7,7 @@ commit_on_typing_after_space = true
 # ユーザー辞書の語を、ライブ変換の表示と Space 変換で出る AI の候補の先頭に反映する。
 # 読みが 3 文字以上の登録語が対象
 user_word_min_chars = 3
+
+[learning]
+# 学習する変換結果の最大文字数。文の断片を学習させず、単語や短い語句に絞る
+max_surface_chars = 10
