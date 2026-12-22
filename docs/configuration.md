@@ -207,5 +207,6 @@ timeout_ms = 500   # 0 にすると制限なし（これまでの動作）
 - 50文字（`max_surface_chars`）を超える変換結果は学習しない
 - 変換中に学習候補（📝）を選択して `Ctrl+Backspace`（macOSでは Ctrl+delete。`Ctrl+Delete` でも可）を押すと、そのエントリを学習履歴から削除できる。学習候補の選択中はフッターに「Ctrl+Backspaceで履歴から削除」と表示される
 - IME切り替え・ウィンドウ切り替え時に自動保存（commit のたびには保存しない）
-- `[learning] enabled = false` で無効化可能
+- `[learning] enabled = false` で無効化可能。無効の間は、記録も学習候補の表示も行わない。それまでの履歴は残り、有効に戻すとまた使われる
+- macOS では、メニューバーの入力メニューの「変換を学習する」でも切り替えられる。再起動は不要で、選んだ状態は `config.toml` の `[learning] enabled` に書き込まれる（ほかの項目やコメントは変わらない）
 - 学習履歴をすべて削除するには: `rm ~/.local/share/karukan-im/learning.tsv`

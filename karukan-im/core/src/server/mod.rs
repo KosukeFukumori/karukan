@@ -6,17 +6,21 @@
 
 pub mod protocol;
 
+use std::path::{Path, PathBuf};
+
 use serde_json::{Value, json};
 
 use crate::config::Settings;
+use crate::config::user_words::{self, UserWord};
 use crate::core::candidate::CandidateList;
 use crate::core::engine::{EngineAction, EngineConfig, EngineResult, InputMethodEngine};
 use crate::core::keycode::{KeyEvent, Keysym};
 use crate::core::state::InputState;
 
 use protocol::{
-    Action, CandidateItem, InitResult, KeyResult, PROTOCOL_VERSION, PreeditAttr, ProcessKeyParams,
-    Request, Response, RpcError, SelectCandidateParams, StatusResult, SurroundingTextParams,
+    Action, CandidateItem, InitResult, KeyResult, LearningResult, PROTOCOL_VERSION, PreeditAttr,
+    ProcessKeyParams, RemoveUserWordsParams, Request, Response, RpcError, SelectCandidateParams,
+    SetLearningParams, StatusResult, SurroundingTextParams, UserWordsResult,
 };
 
 /// JSON-RPC dispatcher owning the engine instance.
@@ -25,8 +29,8 @@ use protocol::{
 /// (Empty → Composing → Conversion) lives here across requests.
 pub struct ImServer {
     engine: InputMethodEngine,
-    /// Pending settings, consumed by the first successful `init`.
-    settings: Option<Settings>,
+    /// エンジンに適用する設定。入力メニューでの切り替えもここに反映する。
+    settings: Settings,
     initialized: bool,
 }
 
@@ -47,7 +51,7 @@ impl ImServer {
         let config = EngineConfig::from_settings(&settings);
         Self {
             engine: InputMethodEngine::with_config(config),
-            settings: Some(settings),
+            settings,
             initialized: false,
         }
     }
@@ -134,6 +138,19 @@ impl ImServer {
                 })
                 .map_err(internal_error)
             }
+            "set_learning" => {
+                let params: SetLearningParams = parse_params(params)?;
+                self.handle_set_learning(params.enabled)
+            }
+            "list_user_words" => list_user_words(),
+            "add_user_word" => self.handle_add_user_word(&parse_params(params)?),
+            "remove_user_words" => {
+                let params: RemoveUserWordsParams = parse_params(params)?;
+                self.edit_user_words(|path| {
+                    user_words::remove(path, &params.words)
+                        .map_err(|e| file_error("単語を削除できませんでした。", e))
+                })
+            }
             other => Err(RpcError::new(
                 RpcError::METHOD_NOT_FOUND,
                 format!("method not found: {other}"),
@@ -143,23 +160,60 @@ impl ImServer {
 
     fn handle_init(&mut self) -> Result<Value, RpcError> {
         if !self.initialized {
-            let settings = self
-                .settings
-                .take()
-                .unwrap_or_else(Settings::load_or_default);
-            if let Err(e) = self.engine.init_from_settings(&settings) {
-                // Keep the settings so a retried `init` uses the same ones.
-                self.settings = Some(settings);
-                return Err(RpcError::new(RpcError::INIT_FAILED, format!("{e:#}")));
-            }
+            self.engine
+                .init_from_settings(&self.settings)
+                .map_err(|e| RpcError::new(RpcError::INIT_FAILED, format!("{e:#}")))?;
             self.initialized = true;
         }
         serde_json::to_value(InitResult {
             protocol_version: PROTOCOL_VERSION,
             engine_version: karukan_engine::VERSION,
             model_name: self.engine.model_name(),
+            learning_enabled: self.settings.learning.enabled,
         })
         .map_err(internal_error)
+    }
+
+    /// 学習を切り替え、再起動しても続くよう config.toml に書く。書けなかった
+    /// ときは切り替えない（画面の表示と次の起動で状態が食い違うため）。
+    fn handle_set_learning(&mut self, enabled: bool) -> Result<Value, RpcError> {
+        Settings::save_learning_enabled(enabled)
+            .map_err(|e| file_error("設定ファイル（config.toml）を変更できませんでした。", e))?;
+        self.settings.learning.enabled = enabled;
+        // 初期化前なら、このあとの `init` がこの設定で始める
+        if self.initialized {
+            self.engine.apply_learning(&self.settings.learning);
+        }
+        serde_json::to_value(LearningResult {
+            learning_enabled: enabled,
+        })
+        .map_err(internal_error)
+    }
+
+    /// 登録した語のファイルを `edit` で書き換え、変換に反映して、変更後の
+    /// 一覧を返す。
+    fn edit_user_words(
+        &mut self,
+        edit: impl FnOnce(&Path) -> Result<(), RpcError>,
+    ) -> Result<Value, RpcError> {
+        edit(&user_words_file()?)?;
+        if self.initialized {
+            self.engine.reload_user_dictionaries();
+        }
+        list_user_words()
+    }
+
+    fn handle_add_user_word(&mut self, input: &UserWord) -> Result<Value, RpcError> {
+        let word = UserWord::from_input(&input.reading, &input.surface)
+            .map_err(|message| RpcError::new(RpcError::INVALID_PARAMS, message))?;
+        self.edit_user_words(|path| match user_words::add(path, &word) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(RpcError::new(
+                RpcError::INVALID_PARAMS,
+                "この単語は登録済みです。",
+            )),
+            Err(e) => Err(file_error("単語を保存できませんでした。", e)),
+        })
     }
 
     fn key_result(&self, result: EngineResult) -> Result<Value, RpcError> {
@@ -177,6 +231,34 @@ impl ImServer {
 fn parse_params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
     serde_json::from_value(params)
         .map_err(|e| RpcError::new(RpcError::INVALID_PARAMS, format!("invalid params: {e}")))
+}
+
+fn user_words_file() -> Result<PathBuf, RpcError> {
+    user_words::file().ok_or_else(|| {
+        RpcError::new(
+            RpcError::INTERNAL_ERROR,
+            "ユーザー辞書の保存先が見つかりません。",
+        )
+    })
+}
+
+fn list_user_words() -> Result<Value, RpcError> {
+    let path = user_words_file()?;
+    let words = user_words::list(&path)
+        .map_err(|e| file_error("登録した単語を読み込めませんでした。", e))?;
+    let imported = user_words::list_imported(&path);
+    serde_json::to_value(UserWordsResult {
+        words,
+        imported: imported.words,
+        imported_omitted: imported.omitted,
+    })
+    .map_err(internal_error)
+}
+
+/// ファイル操作の失敗。画面には `message` を出し、原因はログに残す。
+fn file_error(message: &str, cause: anyhow::Error) -> RpcError {
+    tracing::error!("{message} {cause:#}");
+    RpcError::new(RpcError::INTERNAL_ERROR, message)
 }
 
 fn internal_error(e: serde_json::Error) -> RpcError {

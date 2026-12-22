@@ -16,6 +16,13 @@
 //! | `set_surrounding_text` | [`SurroundingTextParams`]                | `{}`              |
 //! | `save_learning`        | `{}`                                     | `{}`              |
 //! | `status`               | `{}`                                     | [`StatusResult`]  |
+//! | `set_learning`         | [`SetLearningParams`]                    | [`LearningResult`] |
+//! | `list_user_words`      | `{}`                                     | [`UserWordsResult`] |
+//! | `add_user_word`        | [`UserWord`]                             | [`UserWordsResult`] |
+//! | `remove_user_words`    | [`RemoveUserWordsParams`]                | [`UserWordsResult`] |
+//!
+//! 入力メニューと単語登録画面が使うメソッド（`set_learning` 以降）のエラーは、
+//! `message` をそのまま画面に出せる日本語で返す。
 //!
 //! Keysyms are XKB keysym values (the same representation used by the
 //! fcitx5 FFI); the frontend is responsible for translating native key
@@ -28,6 +35,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::config::user_words::{ImportedWord, UserWord};
 use crate::core::keycode::KeyModifiers;
 
 /// Protocol version reported by `init`. Bump on breaking changes.
@@ -122,6 +130,16 @@ pub struct SurroundingTextParams {
     pub cursor_pos: usize,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct SetLearningParams {
+    pub enabled: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RemoveUserWordsParams {
+    pub words: Vec<UserWord>,
+}
+
 // === Results ===
 
 #[derive(Debug, Serialize)]
@@ -130,6 +148,25 @@ pub struct InitResult {
     /// The engine build (`0.1.0+g1396bb2`), for logs and bug reports.
     pub engine_version: &'static str,
     pub model_name: String,
+    /// 学習がオンか。入力メニューのチェックに使う。
+    pub learning_enabled: bool,
+}
+
+/// `set_learning` の結果。切り替えたあとの状態。
+#[derive(Debug, Serialize)]
+pub struct LearningResult {
+    pub learning_enabled: bool,
+}
+
+/// ユーザー辞書の語の一覧。追加・削除も、変更後の一覧を返す。
+#[derive(Debug, Serialize)]
+pub struct UserWordsResult {
+    /// 登録画面から追加した語（登録した順）。追加・削除できるのはこれだけ。
+    pub words: Vec<UserWord>,
+    /// 利用者が辞書ファイルで置いた語。
+    pub imported: Vec<ImportedWord>,
+    /// `imported` に入れていない語があるか。
+    pub imported_omitted: bool,
 }
 
 /// Result of `process_key`, `select_candidate`, and `commit`.

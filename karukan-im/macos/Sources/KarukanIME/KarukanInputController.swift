@@ -101,6 +101,26 @@ class KarukanInputController: IMKInputController {
         }
     }
 
+    // MARK: - 入力メニュー
+
+    /// メニューバーの入力メニューに、入力ソースの一覧に続けて出る項目。
+    override func menu() -> NSMenu! {
+        makeInputMenu(target: self, learningEnabled: engineClient.learningEnabled)
+    }
+
+    @objc func toggleLearning(_ sender: Any?) {
+        guard let enabled = engineClient.learningEnabled else { return }
+        engineClient.setLearningAsync(enabled: !enabled) { result in
+            if case .failure(let error) = result {
+                showNotice(title: "学習の設定を変更できませんでした", message: error.message)
+            }
+        }
+    }
+
+    @objc func showUserDictionary(_ sender: Any?) {
+        UserDictionaryWindowController.shared.show()
+    }
+
     // MARK: - Lifecycle
 
     override func deactivateServer(_ sender: Any!) {

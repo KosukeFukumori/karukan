@@ -172,6 +172,8 @@ pub struct InputMethodEngine {
     /// Drained by `poll_loaded_models` at the top of `process_key`; until
     /// then (or if loading failed) the engine runs dictionary/kana-only.
     model_loading: Option<std::sync::mpsc::Receiver<init::LoadedConverters>>,
+    /// 読み直し中のユーザー辞書の受け口（`reload_user_dictionaries`）。
+    user_dict_loading: Option<std::sync::mpsc::Receiver<Option<std::sync::Arc<Dictionary>>>>,
     /// Which way Ctrl+S last cut the conversion, for the aux line (辞書(最長)
     /// / 字種 / 辞書(最短)) — only while there is another way to switch to. None again
     /// once the segments are no longer that cut (a new conversion, a
@@ -210,6 +212,7 @@ impl InputMethodEngine {
             dicts: Dictionaries::default(),
             learning: None,
             model_loading: None,
+            user_dict_loading: None,
             segment_cut: None,
             segment_ways: None,
         }
@@ -648,6 +651,7 @@ impl InputMethodEngine {
     fn dispatch_key(&mut self, key: &KeyEvent) -> EngineResult {
         // Install converters the background loader has finished; never blocks.
         self.poll_loaded_models();
+        self.poll_reloaded_user_dictionaries();
 
         // Log modifier key events for debugging key mapping issues
         if key.keysym.is_modifier() {

@@ -11,8 +11,8 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use directories::ProjectDirs;
 use karukan_engine::{
-    BracketStyle, ChainTable, DateConfig, ModelSource, PunctuationStyle, SlashStyle, SymbolStyle,
-    WidthRules,
+    BracketStyle, ChainTable, DateConfig, LearningConfig, ModelSource, PunctuationStyle,
+    SlashStyle, SymbolStyle, WidthRules,
 };
 use serde::{Deserialize, Serialize};
 use tracing::{debug, error, warn};
@@ -232,6 +232,16 @@ pub struct LearningSettings {
     pub max_surface_chars: usize,
 }
 
+impl LearningSettings {
+    /// 学習キャッシュに渡す上限。
+    pub fn limits(&self) -> LearningConfig {
+        LearningConfig {
+            max_entries: self.max_entries,
+            max_surface_chars: self.max_surface_chars,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         toml::from_str(DEFAULT_CONFIG_TOML).expect("embedded default.toml must be valid")
@@ -376,6 +386,42 @@ impl Settings {
             }
         }
         Ok(settings)
+    }
+
+    /// config.toml の `[learning] enabled` を書き換える。ファイルがなければ作る。
+    pub fn save_learning_enabled(enabled: bool) -> Result<()> {
+        let Some(config_file) = Self::config_file() else {
+            anyhow::bail!("Could not determine config directory");
+        };
+        Self::save_learning_enabled_to(&config_file, enabled)
+    }
+
+    /// `save_learning_enabled` の書き込み先を指定する版。利用者が書いた
+    /// ファイルなので、コメントや並びなど、この項目以外はそのまま残す。
+    fn save_learning_enabled_to(path: &Path, enabled: bool) -> Result<()> {
+        let content = match fs::read_to_string(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            content => content?,
+        };
+        let mut doc: toml_edit::DocumentMut = content.parse()?;
+        let learning = doc
+            .entry("learning")
+            .or_insert_with(toml_edit::table)
+            .as_table_like_mut()
+            .context("[learning] is not a table")?;
+        match learning.get_mut("enabled").and_then(|v| v.as_value_mut()) {
+            // 値に付いた行末のコメントも残す
+            Some(value) => {
+                let decor = value.decor().clone();
+                *value = enabled.into();
+                *value.decor_mut() = decor;
+            }
+            None => {
+                learning.insert("enabled", toml_edit::value(enabled));
+            }
+        }
+        super::replace_file(path, &doc.to_string())?;
+        Ok(())
     }
 
     /// Save settings to the default configuration file
@@ -777,5 +823,52 @@ strategy = "main"
         let path = file.path().to_path_buf();
         let settings = Settings::load_from(&path).unwrap();
         assert_eq!(settings.conversion.strategy, StrategyMode::Main);
+    }
+
+    #[test]
+    fn test_save_learning_enabled_changes_only_that_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let content = "# 個人用\n[learning]\n# 上限\nmax_surface_chars = 10\nenabled = true # 学習\n\n[conversion]\nnum_candidates = 5\n";
+        fs::write(&path, content).unwrap();
+
+        Settings::save_learning_enabled_to(&path, false).unwrap();
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            content.replace("enabled = true", "enabled = false")
+        );
+        let settings = Settings::load_from(&path).unwrap();
+        assert!(!settings.learning.enabled);
+        assert_eq!(settings.learning.max_surface_chars, 10);
+    }
+
+    #[test]
+    fn test_save_learning_enabled_adds_what_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        // ファイルなし、[learning] なし、enabled なし
+        for content in [
+            None,
+            Some("[conversion]\nnum_candidates = 5\n"),
+            Some("[learning]\nmax_entries = 5\n"),
+        ] {
+            let path = dir.path().join("config.toml");
+            let _ = fs::remove_file(&path);
+            if let Some(content) = content {
+                fs::write(&path, content).unwrap();
+            }
+            Settings::save_learning_enabled_to(&path, false).unwrap();
+            assert!(!Settings::load_from(&path).unwrap().learning.enabled);
+            let written = fs::read_to_string(&path).unwrap();
+            assert!(written.starts_with(content.unwrap_or("")), "{written}");
+        }
+    }
+
+    #[test]
+    fn test_save_learning_enabled_leaves_a_broken_file_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        fs::write(&path, "[learning\n").unwrap();
+        assert!(Settings::save_learning_enabled_to(&path, false).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[learning\n");
     }
 }

@@ -27,6 +27,38 @@ struct InitResult: Decodable {
     /// Absent from an older engine, so optional.
     let engineVersion: String?
     let modelName: String
+    /// 学習がオンか。古いエンジンは返さないので optional。
+    let learningEnabled: Bool?
+}
+
+struct LearningResult: Decodable {
+    let learningEnabled: Bool
+}
+
+/// 単語登録画面から登録した 1 語。
+struct UserWord: Decodable, Hashable {
+    let reading: String
+    let surface: String
+
+    var jsonObject: [String: Any] {
+        ["reading": reading, "surface": surface]
+    }
+}
+
+/// 利用者が置いた辞書ファイルの 1 語。
+struct ImportedWord: Decodable, Hashable {
+    let reading: String
+    let surface: String
+    /// 語が入っているファイルの名前。
+    let file: String
+}
+
+struct UserWordsResult: Decodable {
+    /// 単語登録画面から登録した語。登録した順。
+    let words: [UserWord]
+    let imported: [ImportedWord]
+    /// 数が多いなどの理由で `imported` に入っていない語があるか。
+    let importedOmitted: Bool
 }
 
 enum EngineAction: Decodable {

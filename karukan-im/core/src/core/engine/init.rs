@@ -1,12 +1,12 @@
 //! Engine initialization (model loading, dictionary setup)
 
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 
 use anyhow::{Context, Result};
 use karukan_engine::ModelSource;
 use tracing::debug;
 
-use crate::config::settings::StrategyMode;
+use crate::config::settings::{LearningSettings, StrategyMode};
 
 use super::*;
 
@@ -15,9 +15,67 @@ use super::*;
 /// The merged dictionary (potentially several large TSVs) takes seconds to
 /// load and merge. Karukan creates one engine per input context; without
 /// this cache, every new context (window/field switch) re-read and
-/// re-merged all dictionaries.
-static USER_DICT_CACHE: std::sync::OnceLock<Option<std::sync::Arc<Dictionary>>> =
-    std::sync::OnceLock::new();
+/// re-merged all dictionaries. Replaced when the dictionaries are reloaded
+/// (`reload_user_dictionaries`).
+static USER_DICT_CACHE: Mutex<Option<Arc<Dictionary>>> = Mutex::new(None);
+
+/// Load and merge every file in the user dictionary directory. `None` when
+/// there is no dictionary to use.
+fn load_user_dictionaries() -> Option<Arc<Dictionary>> {
+    let Some(dir) = Settings::user_dict_dir() else {
+        debug!("Could not determine user dictionary directory");
+        return None;
+    };
+
+    if !dir.exists() {
+        debug!(
+            "User dictionary directory {:?} does not exist, skipping",
+            dir
+        );
+        return None;
+    }
+
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        debug!("Failed to read user dictionary directory {:?}", dir);
+        return None;
+    };
+    let mut paths: Vec<std::path::PathBuf> = entries
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
+
+    // Sort for deterministic load order (alphabetical)
+    paths.sort();
+
+    let mut dicts = Vec::new();
+    for path in &paths {
+        match Dictionary::load_auto(path) {
+            Ok(dict) => {
+                debug!("User dictionary loaded from {:?}", path);
+                dicts.push(dict);
+            }
+            Err(e) => {
+                debug!("Failed to load user dictionary from {:?}: {}", path, e);
+            }
+        }
+    }
+
+    match Dictionary::merge(dicts) {
+        Ok(merged) => {
+            debug!(
+                "User dictionaries merged ({} files from {:?})",
+                paths.len(),
+                dir
+            );
+            merged.map(Arc::new)
+        }
+        Err(e) => {
+            debug!("Failed to merge user dictionaries: {}", e);
+            None
+        }
+    }
+}
 
 /// Converters produced by the background model-loading thread, handed to the
 /// engine through the `model_loading` channel.
@@ -87,13 +145,7 @@ impl InputMethodEngine {
 
         self.init_system_dictionary(settings.conversion.dict_path.as_deref());
         self.init_user_dictionaries();
-        self.init_learning_cache(
-            settings.learning.enabled,
-            LearningConfig {
-                max_entries: settings.learning.max_entries,
-                max_surface_chars: settings.learning.max_surface_chars,
-            },
-        );
+        self.apply_learning(&settings.learning);
 
         self.spawn_model_loading(settings);
         Ok(())
@@ -202,11 +254,23 @@ impl InputMethodEngine {
         match Dictionary::load(&path) {
             Ok(dict) => {
                 debug!("System dictionary loaded from {:?}", path);
-                self.dicts.system = Some(std::sync::Arc::new(dict));
+                self.dicts.system = Some(Arc::new(dict));
             }
             Err(e) => {
                 debug!("Failed to load system dictionary from {:?}: {}", path, e);
             }
+        }
+    }
+
+    /// 学習のオン/オフを設定に合わせる。オフにすると、それまでの学習を保存して
+    /// から手放すので、履歴は候補に出ず、記録もされない。オンに戻すと保存した
+    /// 履歴を読み込む。
+    pub fn apply_learning(&mut self, settings: &LearningSettings) {
+        if settings.enabled {
+            self.init_learning_cache(true, settings.limits());
+        } else {
+            self.save_learning();
+            self.learning = None;
         }
     }
 
@@ -261,77 +325,46 @@ impl InputMethodEngine {
             return;
         }
 
-        if let Some(cached) = USER_DICT_CACHE.get() {
+        let mut cache = USER_DICT_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if cache.is_some() {
             debug!("User dictionaries resolved from process-level cache (no reload)");
-            self.dicts.user = cached.clone();
-            return;
+        } else {
+            *cache = load_user_dictionaries();
         }
+        self.dicts.user = cache.clone();
+    }
 
-        let Some(dir) = Settings::user_dict_dir() else {
-            debug!("Could not determine user dictionary directory");
+    /// 辞書ファイルが書き換えられたあとに、ユーザー辞書を読み直す。
+    ///
+    /// 大きな辞書があると統合に数秒かかるので、モデルと同じく別スレッドで
+    /// 読み、`poll_reloaded_user_dictionaries` が次のキー入力で差し替える。
+    /// それまでは今の辞書のまま変換する。読み直しの途中でもう一度呼ばれた
+    /// ときは、後から始めたほうの結果だけを使う。
+    pub fn reload_user_dictionaries(&mut self) {
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("karukan-user-dict-load".to_string())
+            // 受け手がいないのは、エンジンが破棄されたか、次の読み直しが始まったとき
+            .spawn(move || drop(tx.send(load_user_dictionaries())));
+        match spawned {
+            Ok(_) => self.user_dict_loading = Some(rx),
+            Err(e) => tracing::error!("failed to spawn user dictionary loading thread: {e}"),
+        }
+    }
+
+    /// 読み直しが終わったユーザー辞書に差し替える。待たない。
+    pub(super) fn poll_reloaded_user_dictionaries(&mut self) {
+        let Some(rx) = &self.user_dict_loading else {
             return;
         };
-
-        if !dir.exists() {
-            debug!(
-                "User dictionary directory {:?} does not exist, skipping",
-                dir
-            );
-            return;
-        }
-
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            debug!("Failed to read user dictionary directory {:?}", dir);
-            return;
-        };
-        let mut paths: Vec<std::path::PathBuf> = entries
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.is_file())
-            .collect();
-
-        if paths.is_empty() {
-            debug!("No files in user dictionary directory {:?}", dir);
-            return;
-        }
-
-        // Sort for deterministic load order (alphabetical)
-        paths.sort();
-
-        let mut dicts = Vec::new();
-        for path in &paths {
-            match Dictionary::load_auto(path) {
-                Ok(dict) => {
-                    debug!("User dictionary loaded from {:?}", path);
-                    dicts.push(dict);
-                }
-                Err(e) => {
-                    debug!("Failed to load user dictionary from {:?}: {}", path, e);
-                }
+        match rx.try_recv() {
+            Ok(dict) => {
+                *USER_DICT_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = dict.clone();
+                self.dicts.user = dict;
+                self.user_dict_loading = None;
             }
-        }
-
-        if dicts.is_empty() {
-            return;
-        }
-
-        match Dictionary::merge(dicts) {
-            Ok(Some(merged)) => {
-                debug!(
-                    "User dictionaries merged successfully ({} files from {:?})",
-                    paths.len(),
-                    dir
-                );
-                let merged = std::sync::Arc::new(merged);
-                self.dicts.user = Some(merged.clone());
-                let _ = USER_DICT_CACHE.set(Some(merged));
-            }
-            Ok(None) => {
-                let _ = USER_DICT_CACHE.set(None);
-            }
-            Err(e) => {
-                debug!("Failed to merge user dictionaries: {}", e);
-            }
+            Err(mpsc::TryRecvError::Empty) => {}
+            Err(mpsc::TryRecvError::Disconnected) => self.user_dict_loading = None,
         }
     }
 }

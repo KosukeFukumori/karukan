@@ -18,11 +18,15 @@ class EngineProcess {
     var onRestart: (() -> Void)?
 
     private let serverPathOverride: String?
+    private let environmentOverrides: [String: String]
 
     /// `serverPath` overrides the bundled binary location (used by tests
-    /// and `swift run` development).
-    init(serverPath: String? = nil) {
+    /// and `swift run` development). `environment` はサーバーに渡す環境変数の
+    /// 上書き（テストが HOME を一時ディレクトリにして、利用者のファイルに
+    /// 触れないようにする）。
+    init(serverPath: String? = nil, environment: [String: String] = [:]) {
         self.serverPathOverride = serverPath
+        self.environmentOverrides = environment
     }
 
     private func serverPath() -> String {
@@ -55,7 +59,7 @@ class EngineProcess {
         if env["RUST_LOG"] == nil {
             env["RUST_LOG"] = "info"
         }
-        proc.environment = env
+        proc.environment = env.merging(environmentOverrides) { $1 }
 
         let stdin = Pipe()
         let stdout = Pipe()

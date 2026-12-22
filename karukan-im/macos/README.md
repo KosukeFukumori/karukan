@@ -106,6 +106,15 @@ killall KarukanIME  # 起動中の場合は再起動して反映
 
 [docs/key-bindings.md](../../docs/key-bindings.md) を参照してください（共通キーバインドに加えて、JISかな・英数キーや右⌘単独タップなどのmacOS固有キーをまとめています）。
 
+## 入力メニュー
+
+Karukan を選んでいる間は、メニューバーの入力メニューに次の項目が出ます。
+
+| 項目 | 動作 |
+| --- | --- |
+| 変換を学習する | 変換学習のオン/オフを切り替える。オンのときはチェックが付く（[詳細](../../docs/configuration.md#learning-cache)） |
+| 単語登録... | ユーザー辞書に単語を登録・削除する画面を開く（[詳細](../../docs/user-dictionary.md#画面から登録するmacos)） |
+
 ## 設定・データファイル
 
 `directories`クレートのmacOS既定パスを使用します:

@@ -28,6 +28,15 @@ private func setupApplicationMenu() {
     editMenuItem.submenu = editMenu
     mainMenu.addItem(editMenuItem)
 
+    // メニューバーには出ないが、単語登録画面を ⌘W で閉じるために要る。
+    let windowMenuItem = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
+    let windowMenu = NSMenu(title: "Window")
+    windowMenu.addItem(
+        NSMenuItem(
+            title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+    windowMenuItem.submenu = windowMenu
+    mainMenu.addItem(windowMenuItem)
+
     app.mainMenu = mainMenu
 }
 

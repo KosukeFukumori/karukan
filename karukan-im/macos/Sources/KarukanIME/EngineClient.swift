@@ -1,5 +1,23 @@
 import Foundation
 
+/// エンジンへの要求が失敗した理由。
+enum EngineError: Error, Equatable {
+    /// 応答がない（起動していない、再起動中など）か、応答を読み取れない。
+    case unavailable
+    /// エンジンがエラーを返した。入力メニューと単語登録画面が使うメソッドでは、
+    /// そのまま画面に出せる説明が入る。
+    case rejected(message: String)
+
+    var message: String {
+        switch self {
+        case .unavailable:
+            return "変換エンジンが応答しません。少し待ってから、もう一度試してください。"
+        case .rejected(let message):
+            return message
+        }
+    }
+}
+
 /// Newline-delimited JSON-RPC 2.0 client for karukan-imserver.
 ///
 /// Requests are written to the child's stdin; a dedicated reader queue
@@ -13,7 +31,12 @@ class EngineClient {
     private let requestQueue = DispatchQueue(label: "dev.togatoga.karukan.jsonrpc.request")
 
     private let lock = NSLock()
-    private var pendingRequests: [Int: (Data?) -> Void] = [:]
+    private var pendingRequests: [Int: (Result<Data, EngineError>) -> Void] = [:]
+
+    /// 学習がオンか。エンジンの初期化が終わるまでは `nil`。入力メニューを
+    /// 開くたびにエンジンへ問い合わせずに済むよう、最後に受け取った値を持つ。
+    /// メインスレッドだけで読み書きする。
+    private(set) var learningEnabled: Bool?
 
     /// `autoInit` re-sends `init` whenever the server (re)starts. Tests
     /// disable it to avoid loading models.
@@ -30,15 +53,16 @@ class EngineClient {
     // MARK: - Engine methods
 
     func initAsync() {
-        sendRequest(method: "init", params: [:]) { [weak self] data in
+        sendRequest(method: "init", params: [:]) { [weak self] response in
             guard let self else { return }
-            guard let data,
+            guard let data = try? response.get(),
                 let result = try? makeProtocolDecoder().decode(InitResult.self, from: data)
             else {
                 NSLog("KarukanIME: engine init failed")
                 return
             }
             self.serverProcess.resetBackoff()
+            DispatchQueue.main.async { self.learningEnabled = result.learningEnabled }
             NSLog(
                 "KarukanIME: engine \(result.engineVersion ?? "unknown") initialized (protocol v\(result.protocolVersion), model=\(result.modelName))"
             )
@@ -67,6 +91,57 @@ class EngineClient {
             method: "set_surrounding_text",
             params: ["text": text, "cursor_pos": cursorPos]
         ) { _ in }
+    }
+
+    // MARK: - 入力メニューと単語登録画面
+
+    /// 学習のオン/オフを切り替える。`completion` はメインスレッドで呼ぶ。
+    func setLearningAsync(
+        enabled: Bool, completion: @escaping (Result<LearningResult, EngineError>) -> Void
+    ) {
+        sendDecodableRequest(method: "set_learning", params: ["enabled": enabled]) {
+            [weak self] (result: Result<LearningResult, EngineError>) in
+            if case .success(let learning) = result {
+                self?.learningEnabled = learning.learningEnabled
+            }
+            completion(result)
+        }
+    }
+
+    typealias UserWordsCompletion = (Result<UserWordsResult, EngineError>) -> Void
+
+    /// 登録した語の一覧を取り出す。`completion` はメインスレッドで呼ぶ（以下同じ）。
+    func listUserWordsAsync(completion: @escaping UserWordsCompletion) {
+        sendDecodableRequest(method: "list_user_words", params: [:], completion: completion)
+    }
+
+    func addUserWordAsync(_ word: UserWord, completion: @escaping UserWordsCompletion) {
+        sendDecodableRequest(
+            method: "add_user_word", params: word.jsonObject, completion: completion)
+    }
+
+    func removeUserWordsAsync(_ words: [UserWord], completion: @escaping UserWordsCompletion) {
+        sendDecodableRequest(
+            method: "remove_user_words", params: ["words": words.map(\.jsonObject)],
+            completion: completion)
+    }
+
+    /// 要求を送り、結果を `T` として読んでメインスレッドで渡す。
+    private func sendDecodableRequest<T: Decodable>(
+        method: String, params: [String: Any],
+        completion: @escaping (Result<T, EngineError>) -> Void
+    ) {
+        sendRequest(method: method, params: params) { response in
+            let result = response.flatMap { data -> Result<T, EngineError> in
+                do {
+                    return .success(try makeProtocolDecoder().decode(T.self, from: data))
+                } catch {
+                    NSLog("KarukanIME: failed to decode \(method) result: \(error)")
+                    return .failure(.unavailable)
+                }
+            }
+            DispatchQueue.main.async { completion(result) }
+        }
     }
 
     private func keyResultSync(method: String, params: [String: Any], timeout: TimeInterval)
@@ -114,7 +189,8 @@ class EngineClient {
 
     @discardableResult
     func sendRequest(
-        method: String, params: [String: Any], completion: @escaping (Data?) -> Void
+        method: String, params: [String: Any],
+        completion: @escaping (Result<Data, EngineError>) -> Void
     ) -> Int {
         lock.lock()
         let id = nextID
@@ -134,7 +210,7 @@ class EngineClient {
                 let stdin = self.serverProcess.stdinPipe,
                 var data = try? JSONSerialization.data(withJSONObject: request)
             else {
-                self?.takePending(id: id)?(nil)
+                self?.takePending(id: id)?(.failure(.unavailable))
                 return
             }
             data.append(0x0A)
@@ -142,7 +218,7 @@ class EngineClient {
                 try stdin.fileHandleForWriting.write(contentsOf: data)
             } catch {
                 NSLog("KarukanIME: failed to write request: \(error)")
-                self.takePending(id: id)?(nil)
+                self.takePending(id: id)?(.failure(.unavailable))
             }
         }
         return id
@@ -151,13 +227,13 @@ class EngineClient {
     func sendRequestSync(method: String, params: [String: Any], timeout: TimeInterval) -> Data? {
         let semaphore = DispatchSemaphore(value: 0)
         var result: Data?
-        let id = sendRequest(method: method, params: params) { data in
-            result = data
+        let id = sendRequest(method: method, params: params) { response in
+            result = try? response.get()
             semaphore.signal()
         }
         if semaphore.wait(timeout: .now() + timeout) == .timedOut {
             NSLog("KarukanIME: \(method) timed out after \(timeout)s")
-            takePending(id: id)?(nil)
+            takePending(id: id)?(.failure(.unavailable))
             return nil
         }
         return result
@@ -177,19 +253,20 @@ class EngineClient {
         }
         if let error = json["error"] as? [String: Any] {
             NSLog("KarukanIME: engine error for request \(id): \(error)")
-            takePending(id: id)?(nil)
+            let message = error["message"] as? String ?? ""
+            takePending(id: id)?(.failure(.rejected(message: message)))
             return
         }
         guard let result = json["result"],
             let data = try? JSONSerialization.data(withJSONObject: result)
         else {
-            takePending(id: id)?(nil)
+            takePending(id: id)?(.failure(.unavailable))
             return
         }
-        takePending(id: id)?(data)
+        takePending(id: id)?(.success(data))
     }
 
-    private func takePending(id: Int) -> ((Data?) -> Void)? {
+    private func takePending(id: Int) -> ((Result<Data, EngineError>) -> Void)? {
         lock.lock()
         defer { lock.unlock() }
         return pendingRequests.removeValue(forKey: id)
@@ -201,7 +278,7 @@ class EngineClient {
         pendingRequests.removeAll()
         lock.unlock()
         for (_, completion) in pending {
-            completion(nil)
+            completion(.failure(.unavailable))
         }
     }
 }

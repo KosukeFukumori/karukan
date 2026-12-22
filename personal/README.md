@@ -4,6 +4,7 @@
 
 - ローマ字テーブル使用時にも語末の `n` を「ん」として確定する修正（[#175](https://github.com/togatoga/karukan/pull/175)）
 - ユーザー辞書の語を、ライブ変換の表示と文の途中にも出す機能（`config.toml` で有効にしている。詳細は [docs/user-dictionary.md](../docs/user-dictionary.md#ai変換の結果に登録語を反映する)）
+- macOS の入力メニューから、学習のオン/オフを切り替える項目と、単語登録の画面を開く項目（詳細は [karukan-im/macos/README.md](../karukan-im/macos/README.md#入力メニュー)）
 - Google 日本語入力から取り込んだローマ字テーブル（`romaji.tsv`）と個人用の設定（`config.toml`）
 - 本家でマージ待ちの PR
 
@@ -42,6 +43,9 @@
 | `romaji.tsv`、`config.toml` | `personal/` のもので上書きする。内容の違うファイルが既にあれば、同じ名前に `.bak` を付けて退避する |
 | `learning.tsv`（学習履歴）、`user_dicts/`（ユーザー辞書） | 変更しない |
 | `dict.bin`（システム辞書） | 既にあれば、そのまま使う |
+
+入力メニューの「変換を学習する」の状態は `config.toml` に保存されるので、`install.sh` を実行するとオンに戻ります。
+オフのまま使うときは、`personal/config.toml` の `[learning]` に `enabled = false` を書きます。
 
 `.bak` は 1 世代だけです。
 2 回実行すると、最初に退避した内容は上書きされます。
