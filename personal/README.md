@@ -3,6 +3,7 @@
 このブランチは本家の `main` に次のものを加えたブランチです。
 
 - ローマ字テーブル使用時にも語末の `n` を「ん」として確定する修正（[#175](https://github.com/togatoga/karukan/pull/175)）
+- ユーザー辞書の語を、ライブ変換の表示と文の途中にも出す機能（`config.toml` で有効にしている。詳細は [docs/user-dictionary.md](../docs/user-dictionary.md#ai変換の結果に登録語を反映する)）
 - Google 日本語入力から取り込んだローマ字テーブル（`romaji.tsv`）と個人用の設定（`config.toml`）
 - 本家でマージ待ちの PR
 
