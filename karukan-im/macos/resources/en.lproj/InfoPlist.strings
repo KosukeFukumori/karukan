@@ -3,3 +3,7 @@
 "dev.togatoga.inputmethod.Karukan" = "Karukan";
 "dev.togatoga.inputmethod.Karukan.Japanese" = "Hiragana (Karukan)";
 "dev.togatoga.inputmethod.Karukan.Roman" = "Alphanumeric (Karukan)";
+
+/* 入力メニューで Karukan の項目の見出しになる名前。無いとキー名がそのまま表示される。 */
+"CFBundleName" = "Karukan";
+"CFBundleDisplayName" = "Karukan";
