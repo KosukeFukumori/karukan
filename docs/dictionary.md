@@ -38,6 +38,7 @@ cp dict.bin ~/Library/"Application Support"/com.karukan.karukan-im/
 - デフォルトパス: `~/.local/share/karukan-im/user_dicts/`（macOS: `~/Library/Application Support/com.karukan.karukan-im/user_dicts/`）
 - ディレクトリ内のファイルはすべて自動で読み込み（KRKNバイナリ・Mozc TSV を自動判定）
 - ディレクトリが存在しない場合はユーザー辞書なしで動作
+- 登録語をライブ変換や文の途中にも出すには `user_word_min_chars` を設定（[詳細](user-dictionary.md#ai変換の結果に登録語を反映する)）
 
 ## 変換候補の優先順位
 

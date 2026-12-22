@@ -22,9 +22,12 @@ impl InputMethodEngine {
             return String::new();
         }
         // Model output, so it settles here: the prompt is NFKC-normalized
-        // and the answer comes back half-width whatever was typed.
-        let converted: String = self.chunks.iter().map(|c| c.converted.as_str()).collect();
-        self.settle_text(&converted)
+        // and the answer comes back half-width whatever was typed. The
+        // user dictionary's words go in here too, chunk by chunk.
+        self.chunks
+            .iter()
+            .map(|c| self.settle_model_text(&c.reading, &c.converted))
+            .collect()
     }
 
     /// Build a preedit for composing state.

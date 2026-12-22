@@ -20,6 +20,7 @@ mod segment;
 mod strategy;
 mod transliterate;
 mod types;
+mod userword;
 
 pub use types::*;
 
@@ -589,22 +590,49 @@ impl InputMethodEngine {
     /// kanji whoever produced it: every list passes through — the mixed
     /// list, the composing suggestions, the source views — and the dedup
     /// may have dropped the rewriter row that carried it.
+    ///
+    /// The first of the model's answers is the one live conversion shows,
+    /// and like it carries the user dictionary's words
+    /// ([`Self::model_text_shown`]). Where a registered word took the place
+    /// of something else, the model's own answer follows as a row of its
+    /// own: what the registered word replaced may have been what was meant
+    /// (は後 in 宿題は後でやる).
     fn settle_candidates(&self, candidates: Vec<Candidate>) -> CandidateList {
         let mut seen = HashSet::new();
-        let settled = candidates
-            .into_iter()
-            .filter_map(|mut candidate| {
-                if candidate.source == Some(CandidateSource::Model) {
-                    candidate.text = self.settle_text(&candidate.text);
+        let mut settled = Vec::with_capacity(candidates.len());
+        let mut push = |mut candidate: Candidate| {
+            if candidate.description.is_none() {
+                candidate.description =
+                    karukan_engine::single_kanji_description(&candidate.text).map(str::to_string);
+            }
+            if seen.insert(candidate.text.clone()) {
+                settled.push(candidate);
+            }
+        };
+        let mut head = true;
+        for mut candidate in candidates {
+            if candidate.source != Some(CandidateSource::Model) {
+                push(candidate);
+                continue;
+            }
+            let own = self.settle_text(&candidate.text);
+            let with_words = std::mem::take(&mut head)
+                .then_some(candidate.reading.as_deref())
+                .flatten()
+                .map(|reading| self.model_text_shown(reading, &candidate.text));
+            match with_words {
+                Some((text, true)) => {
+                    push(Candidate {
+                        text,
+                        ..candidate.clone()
+                    });
+                    candidate.text = own;
                 }
-                if candidate.description.is_none() {
-                    candidate.description =
-                        karukan_engine::single_kanji_description(&candidate.text)
-                            .map(str::to_string);
-                }
-                seen.insert(candidate.text.clone()).then_some(candidate)
-            })
-            .collect();
+                Some((text, false)) => candidate.text = text,
+                None => candidate.text = own,
+            }
+            push(candidate);
+        }
         CandidateList::new(settled)
     }
 

@@ -24,7 +24,8 @@ use super::*;
 impl InputMethodEngine {
     /// Auto-suggest over the composing buffer via [`Self::convert_chunks`],
     /// storing the chunks for display. Returns the concatenated conversion,
-    /// or `None` when it equals the raw reading (no useful suggestion).
+    /// or `None` when what it shows equals the raw reading (no useful
+    /// suggestion).
     /// Input no longer than one chunk — the common case — is a single
     /// whole-buffer model call.
     pub(super) fn chunked_auto_suggest(&mut self) -> Option<String> {
@@ -43,7 +44,14 @@ impl InputMethodEngine {
         self.chunks = chunks;
         self.log_chunk_state("convert");
 
-        (combined != full_reading).then_some(combined)
+        // The model may leave a reading as kana (はあと) where a registered
+        // word goes in (♥): what is shown differs from the reading then.
+        let shows_other_text = combined != full_reading
+            || self
+                .chunks
+                .iter()
+                .any(|c| self.model_text_shown(&c.reading, &c.converted).1);
+        shows_other_text.then_some(combined)
     }
 
     /// The single implementation of the chunk-grid conversion: split with

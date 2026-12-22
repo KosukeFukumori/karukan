@@ -214,6 +214,9 @@ pub struct ConversionSettings {
     pub live_conversion: bool,
     /// Commit the selected candidate when typing after Space.
     pub commit_on_typing_after_space: bool,
+    /// Put the user dictionary's words into the model's answers: the
+    /// shortest reading that qualifies, in chars (0 = off).
+    pub user_word_min_chars: usize,
 }
 
 /// Learning cache settings
@@ -410,6 +413,7 @@ mod tests {
         assert_eq!(settings.conversion.num_candidates, 9);
         assert!(settings.conversion.use_context);
         assert!(!settings.conversion.commit_on_typing_after_space);
+        assert_eq!(settings.conversion.user_word_min_chars, 0);
         assert_eq!(settings.conversion.context_chars, 10);
         assert!(settings.learning.enabled);
         assert_eq!(settings.learning.max_entries, 10000);

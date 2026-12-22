@@ -480,7 +480,7 @@ impl InputMethodEngine {
         let ctx = self.segment_ctx(true);
         let converted = self.convert_on_chunk_grid(rest, &ctx);
         self.chunk_breaks = breaks;
-        let text = self.settle_text(&converted);
+        let text = self.settle_model_text(&reading, &converted);
         self.cut(&reading, &text)
     }
 
@@ -536,7 +536,10 @@ impl InputMethodEngine {
     /// dictionaries; a word `text` does not contain cannot be one of its
     /// words, and dropping it here keeps the common readings (こう has
     /// hundreds of surfaces) from being copied for nothing.
-    fn word_lookup<'a>(&'a self, text: &'a str) -> impl Fn(&str) -> Vec<(usize, String)> + 'a {
+    pub(super) fn word_lookup<'a>(
+        &'a self,
+        text: &'a str,
+    ) -> impl Fn(&str) -> Vec<(usize, String)> + 'a {
         move |rest: &str| {
             [self.dicts.user.as_ref(), self.dicts.system.as_ref()]
                 .into_iter()

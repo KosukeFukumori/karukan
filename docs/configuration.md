@@ -6,6 +6,7 @@
 [conversion]
 live_conversion = true          # ライブ変換を起動時に有効化（Ctrl+Shift+L で実行中も切替。既定ON）
 commit_on_typing_after_space = false  # Spaceで選んだ候補を次の文字入力で確定する
+user_word_min_chars = 0         # ユーザー辞書の語をAI変換の結果に反映する。対象にする読みの最小文字数（0 = 無効）
 chunk_chars = 30                # 一度にAI変換する Chunk の最大文字数（[Chunk](chunking.md) 参照）
 chunk_symbols = 1               # Chunk に残せる記号（、。！？など）の数
 chunk_digits = 0                # Chunk に残せる数字の桁数（0 = 数字はAI変換にかけない）
@@ -99,6 +100,12 @@ my-model = "/home/user/models/my-model.gguf"
 既定では、Space で候補を選んだ後に文字を打つと、読みを伸ばして変換をやり直します。`[conversion]` で `commit_on_typing_after_space = true` にすると、Space を1回以上押した後の文字入力で選択中の候補を確定します。たとえば「神谷です」を選んで `.` を打つと、「神谷です」が確定し、「。」から次の入力が始まります。
 
 Space を押していない場合や、候補をソースで絞り込んでいる間は、引き続き読みを伸ばせます。設定変更コマンドは文字入力では実行されません。
+
+## ユーザー辞書の語をAI変換の結果に反映する
+
+既定では、ユーザー辞書の語は候補一覧にだけ出ます。
+`[conversion]` で `user_word_min_chars = 3` のように設定すると、読みがその文字数以上の登録語を、ライブ変換の表示と Space 変換で出る AI の候補の先頭に反映します。
+差し替える条件と注意点は [ユーザー辞書](user-dictionary.md#ai変換の結果に登録語を反映する) を参照してください。
 
 ## 記号・半角全角
 

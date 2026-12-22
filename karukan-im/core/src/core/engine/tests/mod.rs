@@ -31,6 +31,7 @@ mod source_filter;
 mod strategy;
 mod surrounding;
 mod transliterate;
+mod user_words;
 mod version;
 mod width;
 

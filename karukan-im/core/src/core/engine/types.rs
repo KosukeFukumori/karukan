@@ -115,6 +115,9 @@ pub struct EngineConfig {
     pub live_conversion: bool,
     /// Commit the selected candidate when typing after Space.
     pub commit_on_typing_after_space: bool,
+    /// The shortest reading of a user-dictionary word that is put into
+    /// the model's answers, in chars; 0 puts none in.
+    pub user_word_min_chars: usize,
     /// When the candidate window (aux line included) opens
     pub candidate_window: CandidateWindow,
     /// Which symbol the `,` `.` `/` `[` `]` keys type
@@ -155,6 +158,7 @@ impl EngineConfig {
             verbose: settings.display.verbose,
             live_conversion: settings.conversion.live_conversion,
             commit_on_typing_after_space: settings.conversion.commit_on_typing_after_space,
+            user_word_min_chars: settings.conversion.user_word_min_chars,
             candidate_window: settings.display.candidate_window,
             symbol: settings.symbol.style(),
             width: settings.width,
@@ -184,6 +188,7 @@ impl Default for EngineConfig {
             verbose: false,
             live_conversion: false,
             commit_on_typing_after_space: false,
+            user_word_min_chars: 0,
             candidate_window: CandidateWindow::default(),
             symbol: SymbolStyle::default(),
             width: WidthRules::default(),
